@@ -133,9 +133,3 @@ streamlit run ui/app.py
 - **Conversational short-circuit**: the planner node avoids unnecessary retrieval calls for greetings/memory-answerable questions, routing straight to the responder.
 - **LLM gateway abstraction**: LLM calls route through Portkey, centralizing retry, caching, and provider fallback behavior outside application code.
 
-## Known Gaps / Follow-ups
-
-- `requirements.txt` still lists `unstructured`, `ragas`, `deepeval`, and `langfuse` without pinned versions — worth pinning for reproducible builds.
-- `qdrant_client` search errors are caught and swallowed to an empty list (`qdrant_service.py`), which silently degrades to "no context found" — consider surfacing this failure mode to logs/alerts more visibly at the API layer.
-- `MemorySaver` is used for LangGraph checkpointing (in-memory only) — conversation memory will not survive a process restart; swap in a persistent checkpointer (e.g., SQLite) for production use.
-- `responder.py` returns a `"message"` key instead of `"messages"` (mismatched with `AgentState`), which likely means assistant turns aren't being appended to state correctly — worth verifying.

@@ -98,13 +98,13 @@ LOGFIRE_TOKEN=
 Place source files (PDF, HTML, DOCX, PPTX, TXT, MD) under a data directory (default `DATA/`, or point at `knowledge_base/`), then run:
 
 ```bash
-python -m app.ingestion.processor DATA
+python -m app.ingestion.processor knowledge_base
 ```
 
 Add `--wipe` to drop and recreate the Qdrant collection first:
 
 ```bash
-python -m app.ingestion.processor DATA --wipe
+python -m app.ingestion.processor knowledge_base --wipe
 ```
 
 The ingestion pipeline parses each file, cleans invalid unicode, chunks it by paragraph, embeds it in batches (with rate-limit backoff for Gemini), and upserts it into Qdrant with deterministic point IDs (safe to re-run without creating duplicates).

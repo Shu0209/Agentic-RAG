@@ -2,7 +2,10 @@ import logfire
 from bs4 import BeautifulSoup
 
 
-def parse_html(file_path: str):
+def parse_html(file_path: str) -> str:
+    """
+    Parse HTML files and remove non-content tags.
+    """
     with logfire.span("📁 HTML parsing", file_name=file_path):
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as file:
@@ -10,16 +13,17 @@ def parse_html(file_path: str):
 
             soup = BeautifulSoup(content, "html.parser")
 
-            for script in soup(["script", "style", "meta", "noscript"]):
-                script.decompose()
+            # Remove non-content elements
+            for tag in soup(["script", "style", "meta", "noscript"]):
+                tag.decompose()
 
-            text = soup.get_text(separator="\n")
+            text = soup.get_text(separator="\n", strip=True)
 
-            lines = (line.strip() for line in text.splitlines())
-            chunks = (phrase.strip() for line in lines for phrase in line.split(" "))
-            text_clean = "\n".join(chunk for chunk in chunks if chunk)
+            lines = [line.strip() for line in text.splitlines()]
+            cleaned_text = "\n".join(line for line in lines if line)
 
-            return text_clean
+            return cleaned_text
+
         except Exception as e:
-            logfire.error(f"❌HTML parsing failed: {e}")
-            raise e
+            logfire.error(f"❌ HTML parsing failed: {e}")
+            raise

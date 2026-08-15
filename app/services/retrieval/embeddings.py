@@ -1,19 +1,21 @@
+import time
+import random
 import logfire
+from typing import Optional
+
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from app.config import settings
-import time
 
-BATCH_SIZE=50
-_GEMINI_DIM=3072
-_FALLBACK_DIM=768
+BATCH_SIZE = 500
+_GEMINI_DIM = 3072
+_FALLBACK_DIM = 768
 
-
-_active_model=None
-_model_type:str | None = None
+_active_model = None
+_model_type: Optional[str] = None
 
 def _probe_gemini():
     try:
-        model=GoogleGenerativeAIEmbeddings(
+        model = GoogleGenerativeAIEmbeddings(
             model="gemini-embedding-001",
             google_api_key=settings.gemini_api_key,
         )
@@ -27,82 +29,71 @@ def _probe_gemini():
 def _load_fallback():
     from sentence_transformers import SentenceTransformer
     logfire.info("Loading sentence-transformers fallback (all-mpnet-base-v2, 768-dim).")
-
     return SentenceTransformer('sentence-transformers/all-mpnet-base-v2')
 
 def _init():
     global _active_model, _model_type
-
     if _active_model is not None:
         return
 
-    gemini=_probe_gemini()
+    gemini = _probe_gemini()
     if gemini:
-        _active_model=gemini
-        _model_type="gemini"
-
+        _active_model = gemini
+        _model_type = "gemini"
     else:
-        _active_model=_load_fallback()
-        _model_type="fallback"
+        _active_model = _load_fallback()
+        _model_type = "fallback"
 
-def get_embedding_dim()->int:
+def get_embedding_dim() -> int:
     _init()
-    return _GEMINI_DIM if _model_type=="gemini" else _FALLBACK_DIM
+    return _GEMINI_DIM if _model_type == "gemini" else _FALLBACK_DIM
 
-def _embed_batch(batch: list[str])->list[list[float]]:
-    if _model_type=="gemini":
-        for attempt in range(4):
+def _embed_batch(batch: list[str]) -> list[list[float]]:
+    if _model_type == "gemini":
+        max_attempts = 8
+        for attempt in range(max_attempts):
             try:
                 return _active_model.embed_documents(batch)
             except Exception as e:
-                err=str(e).lower()
-                is_rate_limit=any(x in err for x in ("429", "rate", "quota", "resource_exhausted"))
-                if is_rate_limit and attempt<3:
-                    wait=2**attempt
-                    logfire.warning(f"Gemini rate limit hit - retrying in {wait}s "
-                    f"(attempt {attempt + 1}/4).")
+                err = str(e).lower()
+                is_rate_limit = any(x in err for x in ("429", "rate", "quota", "resource_exhausted"))
+                
+                if is_rate_limit and attempt < max_attempts - 1:
+                    # Longer exponential backoff: ~5s, 10s, 20s, 40s + random jitter
+                    wait = (2 ** attempt) * 5 + random.uniform(0, 2)
+                    logfire.warning(
+                        f"Gemini rate limit hit - retrying in {wait:.1f}s "
+                        f"(attempt {attempt + 1}/{max_attempts})."
+                    )
                     time.sleep(wait)
-
                 else:
                     logfire.error(f"Gemini embedding failed: {e}")
                     raise
-
-        raise RuntimeError(f"Gemini rate limit persited  after 4 attempt")
+        raise RuntimeError("Gemini rate limit persisted after max attempts.")
     else:
-        return _active_model.encode(batch,show_progress_bar=False).tolist()
+        return _active_model.encode(batch, show_progress_bar=False).tolist()
 
-
-def embed_query(query: str)->list[float]:
+def embed_query(query: str) -> list[float]:
     _init()
-    if _model_type=="gemini":
+    if _model_type == "gemini":
         return _active_model.embed_query(query)
     return _active_model.encode([query])[0].tolist()
 
-
-
-def embed_texts(texts: list[str])->list[list[float]]:
+def embed_texts(texts: list[str]) -> list[list[float]]:
     _init()
-    all_embeddings: list[list[float]]=[]
-    for i in range(0, len(texts), BATCH_SIZE):
-        batch=texts[i:i+BATCH_SIZE]
-        with logfire.span("Embed batch",model=_model_type,start=i, size=len(batch)):
+    all_embeddings: list[list[float]] = []
+    
+    total_batches = (len(texts) + BATCH_SIZE - 1) // BATCH_SIZE
+    
+    for idx, i in enumerate(range(0, len(texts), BATCH_SIZE)):
+        batch = texts[i:i + BATCH_SIZE]
+        with logfire.span("Embed batch", model=_model_type, start=i, size=len(batch)):
             all_embeddings.extend(_embed_batch(batch))
+            
+        # 🛡️ Proactive delay to prevent hitting the RPM (Requests Per Minute) limit.
+        # 0.8 seconds between batches = ~75 requests per minute. 
+        # If you are on a very strict free tier (e.g., 15 RPM), increase this to 4.0 seconds.
+        if _model_type == "gemini" and idx < total_batches - 1:
+            time.sleep(0.8) 
 
     return all_embeddings
-
-
-
-        
-
-
-
-        
-
-
-
-
-
-
-
-
-

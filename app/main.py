@@ -19,7 +19,7 @@ logfire.configure(token=os.getenv("LOGFIRE_TOKEN"))
 
 
 
-app=FastAPI(title="BlockCost AI")
+app=FastAPI(title="Agentic RAG Chatbot")
 
 
 
@@ -35,7 +35,7 @@ class QueryRequest(BaseModel):
 
 @app.get("/")
 def home():
-    return {"message": "BlockCost AI Backend is live."}
+    return {"message": "Agentic RAG Backend is live."}
 
 
 

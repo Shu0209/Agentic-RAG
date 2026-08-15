@@ -93,7 +93,7 @@ def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: in
             config=settings.portkey_config_id,
 
             metadata={
-                "service": "blockcost-chatbot",
+                "service": "agentic-rag-chatbot",
                 "environment": "production",
                 "feature": feature,
                 "_user": "rag-system",

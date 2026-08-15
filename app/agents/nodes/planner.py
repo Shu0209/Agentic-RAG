@@ -1,15 +1,19 @@
 from app.agents.state import AgentState
 from app.config import settings
+from app.gateways.client import get_langchain_llm
 from langchain_openai import ChatOpenAI
 import logfire
 
-llm = ChatOpenAI(
-    model=settings.llm_model, 
-    openai_api_base=settings.llm_model_api_base,
-    openai_api_key=settings.llm_api_key,
-    temperature=0.3,
-    max_tokens=512,
-)
+# llm = ChatOpenAI(
+#     model=settings.llm_model, 
+#     openai_api_base=settings.llm_model_api_base,
+#     openai_api_key=settings.llm_api_key,
+#     temperature=0.3,
+#     max_tokens=512,
+# )
+
+
+llm = get_langchain_llm(feature="planner")
 
 
 def planner_node(state: AgentState):
@@ -36,7 +40,7 @@ def planner_node(state: AgentState):
     
     Task:
     1. If the latest message is a greeting (hi, hello) or a question that can be answered using ONLY the conversation history above (e.g., "what is my name"), respond with 'CONVERSATIONAL'.
-    2. If it is a technical question about Kubernetes, Intel, or Networking that requires fresh documentation, output a refined search query.
+    2. If the user asks a technical question about machine learning, deep learning, TensorFlow, Keras, PyTorch, Python, or another ML-related technology that requires fresh or version-specific documentation, output a refined search query.
     
     Output ONLY 'CONVERSATIONAL' or the search query.
     """

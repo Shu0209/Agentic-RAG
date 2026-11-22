@@ -1,19 +1,17 @@
-from app.agents.state import AgentState
-from app.config import settings
-from app.gateways.client import get_langchain_llm
+from src.agentic_rag.agents.state import AgentState
+from src.agentic_rag.config import settings
+from src.agentic_rag.gateways.client import get_langchain_llm
 from langchain_openai import ChatOpenAI
 import logfire
 
-# llm = ChatOpenAI(
-#     model=settings.llm_model, 
-#     openai_api_base=settings.llm_model_api_base,
-#     openai_api_key=settings.llm_api_key,
-#     temperature=0.3,
-#     max_tokens=512,
-# )
+_llm = None
 
 
-llm = get_langchain_llm(feature="planner")
+def _get_llm():
+    global _llm
+    if _llm is None:
+        _llm = get_langchain_llm(feature="planner")
+    return _llm
 
 
 def planner_node(state: AgentState):
@@ -21,12 +19,15 @@ def planner_node(state: AgentState):
 
     # Get the converstation history (excluding the last message)
 
+    _llm=_get_llm()
+    messages = state.get("messages", [])
+
     history=""
-    for msg in state["messages"][:-1]:
+    for msg in messages[:-1]:
         role= "User" if msg["role"]=="user" else "Assistant"
         history +=f"{role}: {msg['content']}\n"
 
-    user_message=state["messages"][-1]["content"] if state["messages"] else ""
+    user_message = messages[-1].get("content", "") if messages else ""
 
     prompt = f"""
     You are an intelligent Assistant Planner. 
@@ -45,9 +46,10 @@ def planner_node(state: AgentState):
     Output ONLY 'CONVERSATIONAL' or the search query.
     """
     with logfire.span("🧠 Planning Decision"):
-        decision=llm.invoke(prompt).content.strip()
+        decision=_llm.invoke(prompt).content.strip()
         logfire.info(f"Intent identified: {decision}")
 
+    decision=decision.strip().strip("'\"").strip(".").upper()
 
     if decision=="CONVERSATIONAL":
         return{

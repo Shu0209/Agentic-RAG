@@ -4,7 +4,7 @@ import logfire
 from typing import Optional
 
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
-from app.config import settings
+from src.agentic_rag.config import settings
 
 BATCH_SIZE = 500
 _GEMINI_DIM = 3072

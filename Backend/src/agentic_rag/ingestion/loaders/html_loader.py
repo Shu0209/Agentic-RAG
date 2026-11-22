@@ -6,6 +6,7 @@ def parse_html(file_path: str) -> str:
     """
     Parse HTML files and remove non-content tags.
     """
+    
     with logfire.span("📁 HTML parsing", file_name=file_path):
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as file:

@@ -11,14 +11,18 @@ from typing import Optional
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 
-from app.config import settings
-from app.services.retrieval.embeddings import get_embedding_dim, embed_texts
+from src.agentic_rag.config import settings
+from src.agentic_rag.services.retrieval.embeddings import get_embedding_dim, embed_texts
 
-from app.ingestion.loaders.html_loader import parse_html
-from app.ingestion.loaders.office_loader import parse_office
-from app.ingestion.loaders.pdf_loader import parse_pdf
-from app.ingestion.loaders.text_loader import parse_text
-from app.ingestion.chunking.splitter import chunk_text
+# from src.agentic_rag.ingestion.loaders.html_loader import parse_html
+# from src.agentic_rag.ingestion.loaders.office_loader import parse_office
+# from src.agentic_rag.ingestion.loaders.pdf_loader import parse_pdf
+# from src.agentic_rag.ingestion.loaders.text_loader import parse_text
+
+
+from src.agentic_rag.ingestion.loaders import parse_text,parse_html,parse_office,parse_pdf
+
+from src.agentic_rag.ingestion.chunking.splitter import chunk_text
 
 logfire.configure(service_name="Data-Ingestion-service")
 
@@ -192,6 +196,47 @@ def run_universal_ingestion(base_dir: str, explicit_source_type: str = None, wip
                     else subdir
                 )
                 process_directory(os.path.join(base_dir, subdir), source_type)
+
+
+
+
+def ingest_uploaded_file(file_path: str, filename: str, source_type: str = "admin_upload") -> dict:
+    """
+    Unified wrapper for backend (FastAPI) and CLI single-file uploads.
+    Ensures the Qdrant collection exists before processing to prevent crashes
+    on fresh databases, and returns a structured result.
+    """
+    client = qdrant_client()
+    try:
+        # 1. Ensure Collection Exists
+        if not client.collection_exists(settings.qdrant_collection):
+            dim = get_embedding_dim()
+            client.create_collection(
+                collection_name=settings.qdrant_collection,
+                vectors_config=models.VectorParams(
+                    size=dim,
+                    distance=models.Distance.COSINE,
+                ),
+            )
+            # Add payload index for instant Admin Panel deletions
+            client.create_payload_index(
+                collection_name=settings.qdrant_collection,
+                field_name="source",
+                field_schema=models.PayloadSchemaType.KEYWORD,
+            )
+            logfire.info(f"Created collection '{settings.qdrant_collection}' ({dim}-dim, Cosine) + payload index.")
+            
+        # 2. Process the file
+        process_file(file_path, filename, source_type)
+        return {"status": "success", "message": f"'{filename}' ingested successfully."}
+        
+    except Exception as e:
+        logfire.error(f"Ingestion failed for {filename}: {e}")
+        return {"status": "error", "message": str(e)}
+
+
+
+
 
 
 if __name__ == "__main__":

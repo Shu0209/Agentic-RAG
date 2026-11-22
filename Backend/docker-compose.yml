@@ -1,0 +1,4 @@
+name: data-agent
+
+services:
+  Agentic_RAG_BACKEND

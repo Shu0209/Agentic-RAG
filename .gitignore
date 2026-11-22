@@ -7,6 +7,10 @@ DATA/
 processed_data/
 
 
+*.db
+*.db-shm
+*.db-wal
+
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -226,6 +230,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+
 
 
 

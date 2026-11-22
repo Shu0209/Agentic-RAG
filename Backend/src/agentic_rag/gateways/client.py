@@ -5,7 +5,7 @@ from portkey_ai import (
     createHeaders,Portkey
 )
 
-from app.config import settings
+from src.agentic_rag.config import settings
 
 
 # -------------------------------------------------------------------
@@ -15,38 +15,35 @@ from app.config import settings
 # This is Our Gateway Config and we paste it in portkey
                  
 
-# GATEWAY_CONFIG = {
-#     "strategy": {
-#         "mode": "fallback"
+# {
+#   "strategy": {
+#     "mode": "fallback"
+#   },
+#   "cache": {
+#     "mode": "simple"
+#   },
+#   "retry": {
+#     "attempts": 3,
+#     "on_status_codes": [
+#       429,
+#       500,
+#       502,
+#       503,
+#       504
+#     ]
+#   },
+#   "targets": [
+#     {
+#       "override_params": {
+#         "model": "@groq_agenticrag/openai/gpt-oss-20b"
+#       }
 #     },
-
-#     "cache": {
-#         "mode": "simple"
-#     },
-
-#     "retry": {
-#         "attempts": 3,
-#         "on_status_codes": [
-#             429,
-#             500,
-#             502,
-#             503,
-#             504,
-#         ],
-#     },
-
-#     "targets": [
-#         {
-#             "override_params": {
-#                 "model": f"@{settings.GROQ_SLUG_1}/llama-3.1-8b-instant"
-#             }
-#         },
-#         {
-#             "override_params": {
-#                 "model": f"@{settings.OPENROUTER_SLUG_2}/openai/gpt-oss-20b:free"
-#             }
-#         },
-#     ],
+#     {
+#       "override_params": {
+#         "model": "@openrouter_agenticrag/openai/gpt-oss-20b:free"
+#       }
+#     }
+#   ]
 # }
 
 
@@ -56,9 +53,10 @@ from app.config import settings
 
 portkey_client=Portkey(
     api_key=settings.portkey_api_key,
+    config=settings.portkey_config_id
 )
 
-def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: int = 1024,) -> ChatOpenAI:
+def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: int = 1024,model:str|None=None) -> ChatOpenAI:
     """
     Returns a production-ready LangChain LLM using the Portkey Gateway.
 
@@ -68,6 +66,24 @@ def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: in
     - Cache
     - Fallback
     """
+    selected_model = model or f"@{settings.groq_slug_1}/openai/gpt-oss-20b"
+
+
+    config_id = None if model else settings.portkey_config_id
+    
+    
+    headers_dict = {
+        "api_key": settings.portkey_api_key,
+        "metadata": {
+            "service": "agentic-rag-chatbot",
+            "environment": "production",
+            "feature": feature,
+            "_user": "rag-system",
+        },
+    }
+    if config_id:
+        headers_dict["config"] = config_id
+
 
     return ChatOpenAI(
         api_key=settings.portkey_api_key,
@@ -77,7 +93,7 @@ def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: in
         # Initial target.
         # If this provider fails Portkey automatically
         # follows the fallback chain defined above.
-        model=f"@{settings.GROQ_SLUG_1}/llama-3.1-8b-instant",
+        model=selected_model,
 
         temperature=temperature,
 
@@ -87,18 +103,7 @@ def get_langchain_llm(feature: str = "rag",temperature: float = 0,max_tokens: in
 
         max_retries=0,
 
-        default_headers=createHeaders(
-            api_key=settings.portkey_api_key,
-
-            config=settings.portkey_config_id,
-
-            metadata={
-                "service": "agentic-rag-chatbot",
-                "environment": "production",
-                "feature": feature,
-                "_user": "rag-system",
-            },
-        ),
+        default_headers=createHeaders(**headers_dict),
     )
 
 

@@ -110,7 +110,6 @@ models:
   - type: main
     engine: openai
     model: gpt-4.1-mini
-
 instructions:
   - type: general
     content: |

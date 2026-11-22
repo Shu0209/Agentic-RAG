@@ -3,12 +3,19 @@ import os
 
 from dotenv import load_dotenv
 
-from fastapi import FastAPI, Response
-from app.agents.graph import rag_agent
-from app.guardrails.rails import initialize_rails, guard
+from fastapi import FastAPI, Response, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
+from src.agentic_rag.agents.graph import rag_agent
+from src.agentic_rag.guardrails.rails import initialize_rails, guard
+from src.agentic_rag.config import settings
 
 from pydantic import BaseModel
 from typing import Optional
+
+
+
+import tempfile
+import shutil
 
 
 
@@ -27,6 +34,17 @@ app=FastAPI(title="Agentic RAG Chatbot")
 @app.on_event("startup")
 def startup_event():
     initialize_rails()
+
+
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.allowed_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class QueryRequest(BaseModel):
@@ -107,3 +125,6 @@ def query(request: QueryRequest):
             "status": "error",
             "sources": []
         }
+
+
+

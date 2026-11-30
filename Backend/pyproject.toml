@@ -23,7 +23,7 @@ dependencies = [
     "langgraph-checkpoint-sqlite",
     "logfire[fastapi,requests]==4.40.0",
     "nemoguardrails==0.23.0",
-    "onnxruntime==1.20.1",
+    "onnxruntime==1.31.1",
     "openai==2.53.0",
     "pandas==2.3.3",
     "pdfplumber==0.11.10",
@@ -36,6 +36,7 @@ dependencies = [
     "qdrant-client==1.19.0",
     "ragas==0.4.3",
     "sentence-transformers==5.6.1",
+    "sentry-sdk>=2.0.0",
     "streamlit==1.61.1",
     "tenacity>=9.0.0",
     "unstructured>=0.27.37",
@@ -49,3 +50,17 @@ backend = "backend:main"
 [build-system]
 requires = ["uv_build>=0.12.2,<0.13.0"]
 build-backend = "uv_build"
+
+
+[tool.uv.build-backend]
+module-name = "agentic_rag"
+module-root = "src"
+
+
+
+
+
+[dependency-groups]
+dev = [
+    "deepeval>=2.9.3",
+]

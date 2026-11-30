@@ -12,3 +12,8 @@ def parse_text(file_path: str) -> str:
         except Exception as e:
             logfire.error(f"❌ Text parsing failed: {e}")
             raise
+
+
+if __name__=="__main__":
+    path="tests/fixtures/company_overview.md"
+    print(parse_text(path))

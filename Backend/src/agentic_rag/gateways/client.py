@@ -5,7 +5,7 @@ from portkey_ai import (
     createHeaders,Portkey
 )
 
-from src.agentic_rag.config import settings
+from agentic_rag.config import settings
 
 
 # -------------------------------------------------------------------

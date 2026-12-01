@@ -1,7 +1,7 @@
 import logfire
-from src.agentic_rag.agents.state import AgentState
-from src.agentic_rag.services.retrieval.qdrant_service import search_enterprise_knowledge
-from src.agentic_rag.services.retrieval.ranking_service import rerank_documents
+from agentic_rag.agents.state import AgentState
+from agentic_rag.services.retrieval.qdrant_service import search_enterprise_knowledge
+from agentic_rag.services.retrieval.ranking_service import rerank_documents
 
 
 def retriever_node(state: AgentState):
@@ -56,3 +56,16 @@ def retriever_node(state: AgentState):
     }
 
 
+if __name__ == "__main__":
+    sample_state: AgentState = {
+        "messages": [],
+        "current_query": "What cloud services does Aldervane offer?",
+        "documents": [],
+        "plan": [],
+        "status": "",
+        "final_answer": "",
+    }
+    result = retriever_node(sample_state)
+    print("Status:", result["status"])
+    for i, doc in enumerate(result["documents"], start=1):
+        print(f"\n--- Document {i} ---\n{doc}")

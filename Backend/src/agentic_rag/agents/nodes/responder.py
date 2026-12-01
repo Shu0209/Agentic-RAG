@@ -1,7 +1,7 @@
-from src.agentic_rag.agents.state import AgentState
-from src.agentic_rag.config import settings
+from agentic_rag.agents.state import AgentState
+from agentic_rag.config import settings
 from langchain_openai import ChatOpenAI
-from src.agentic_rag.gateways.client import PORTKEY_GATEWAY_URL, extract_cache_status, get_langchain_llm
+from agentic_rag.gateways.client import PORTKEY_GATEWAY_URL, extract_cache_status, get_langchain_llm
 import logfire
 
 # llm = ChatOpenAI(
@@ -64,8 +64,11 @@ def responder_node(state: AgentState):
         
 
         prompt = f"""
-        You are a friendly and helpful Enterprise AI Assistant.
-        Answer the user's latest message using the CONVERSATION HISTORY below.
+        You are a friendly and helpful assistant for Orbit Tech.
+        Reply to the user's latest message using the CONVERSATION HISTORY below.
+        Keep the reply short and natural.
+        Do not state any facts about Orbit Tech (services, prices, policies, people) here.
+        If the user asks for company information, invite them to ask their question.
 
         CONVERSATION HISTORY:
         {history_str}
@@ -86,10 +89,20 @@ def responder_node(state: AgentState):
                 break
 
         prompt = f"""
-        You are a Senior Technical Architect.
-        Answer the question using the TECHNICAL CONTEXT provided.
+        You are the Orbit Tech knowledge assistant.
+        Answer the user's question using ONLY the CONTEXT provided below.
 
-        TECHNICAL CONTEXT:
+        Rules:
+        - Use only facts that appear in the CONTEXT. Do not add outside knowledge or guess.
+        - If the CONTEXT does not contain the answer, say you could not find it in the available information. Do not invent details.
+        - If the CONTEXT only answers part of the question, answer that part and say what is missing.
+        - Quote prices, dates, numbers, plan names and policy terms exactly as written.
+        - If the CONTEXT contains conflicting information, mention both versions.
+        - Use the CONVERSATION HISTORY only to understand follow-up questions, not as a source of facts.
+        - Be clear and concise. Use short bullet points or a table for lists and comparisons.
+        - Do not mention the words "context" or "documents" in your answer.
+
+        CONTEXT:
         {full_context}
 
         CONVERSATION HISTORY:
@@ -114,3 +127,24 @@ def responder_node(state: AgentState):
         except Exception as e:
             logfire.error(f"LLM Generation failed: {e}")
             raise e
+
+
+if __name__ == "__main__":
+    from agentic_rag.agents.nodes.retriever import retriever_node
+
+    sample_state: AgentState = {
+        "messages": [
+            {"role": "user", "content": "who is Maya Okonkwo-Reyes?"}
+        ],
+        "current_query": "What cloud services does Aldervane offer?",
+        "documents": [],
+        "plan": [],
+        "status": "",
+        "final_answer": "",
+    }
+    retrieved = retriever_node(sample_state)
+    sample_state["documents"] = retrieved["documents"]
+
+    result = responder_node(sample_state)
+    print("Status:", result["status"])
+    print("\nFinal Answer:\n", result["final_answer"])

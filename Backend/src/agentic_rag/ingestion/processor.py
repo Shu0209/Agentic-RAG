@@ -11,8 +11,8 @@ from typing import Optional
 from qdrant_client import QdrantClient
 from qdrant_client.http import models
 
-from src.agentic_rag.config import settings
-from src.agentic_rag.services.retrieval.embeddings import get_embedding_dim, embed_texts
+from agentic_rag.config import settings
+from agentic_rag.services.retrieval.embeddings import get_embedding_dim, embed_texts
 
 # from src.agentic_rag.ingestion.loaders.html_loader import parse_html
 # from src.agentic_rag.ingestion.loaders.office_loader import parse_office
@@ -20,9 +20,9 @@ from src.agentic_rag.services.retrieval.embeddings import get_embedding_dim, emb
 # from src.agentic_rag.ingestion.loaders.text_loader import parse_text
 
 
-from src.agentic_rag.ingestion.loaders import parse_text,parse_html,parse_office,parse_pdf
+from agentic_rag.ingestion.loaders import parse_text,parse_html,parse_office,parse_pdf
 
-from src.agentic_rag.ingestion.chunking.splitter import chunk_text
+from agentic_rag.ingestion.chunking.splitter import chunk_text
 
 logfire.configure(service_name="Data-Ingestion-service")
 

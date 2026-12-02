@@ -42,13 +42,13 @@ def planner_node(state: AgentState):
         "{user_message}"
         
         Task:
-        1. If the latest message is a greeting (hi, hello), a thank you, or a question about the conversation itself (e.g., "what is my name", "what did I just ask"), respond with 'CONVERSATIONAL'.
-        2. For any other question, including questions about Orbit Tech, its services, pricing, policies, processes, people, architecture or case studies, output a refined search query.
-           - The query must be standalone: use the conversation history to resolve follow-ups and pronouns (e.g., "what about Enterprise?" becomes "Enterprise plan pricing and what it includes").
-           - Keep exact names, plan names and acronyms (SLA, SOW, RAG) as written.
-        3. Never answer company facts from the conversation history alone. If you are unsure, output a search query.
-        
-        Output ONLY 'CONVERSATIONAL' or the search query.
+1. If the latest message is a greeting (hi, hello), a thank you, or a question about the conversation itself (e.g., "what is my name", "what did I just ask"), respond with 'CONVERSATIONAL'.
+2. For any other question, including questions about Orbit Tech, its services, pricing, policies, processes, people, architecture or case studies, output a refined search query.
+   - The query must be standalone: use the conversation history to resolve follow-ups and pronouns (e.g., "what about Enterprise?" becomes "Enterprise plan pricing and what it includes").
+   - Keep exact names, plan names and acronyms (SLA, SOW, RAG) as written.
+3. Never answer company facts from the conversation history alone. If you are unsure, output a search query.
+
+Output ONLY 'CONVERSATIONAL' or the search query.
         """
     with logfire.span("🧠 Planning Decision"):
         decision=_llm.invoke(prompt).content.strip()

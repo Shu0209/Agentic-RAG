@@ -33,7 +33,7 @@ def retriever_node(state: AgentState):
         if not raw_results:
             logfire.error(f"No documents found for query: '{query}'")
             return {
-                "documents": ["__QDRANT_OFFLINE__"],  # The secret flag
+                "documents": ["__QDRANT_OFFLINE__"],  
                 "status": "Qdrant database is offline.",
                 "plan": state.get("plan", []) + ["Context Retrieval: Failed (DB Offline)"]
             }

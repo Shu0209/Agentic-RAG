@@ -1,51 +1,52 @@
-# Agentic RAG Chatbot
+# Orbit Tech — Agentic RAG Chatbot
 
-A production-ready Retrieval-Augmented Generation (RAG) system built with **FastAPI**, **LangGraph**, **Qdrant**, **NeMo Guardrails**, **FlashRank**, and **Portkey AI Gateway**. The architecture features a dual-layer architecture: incoming requests pass through a security and intent guardrail before entering a stateful LangGraph agent graph with intent routing, vector retrieval, cross-encoder reranking, and persistent multi-turn SQLite memory.
+A multi-layer Retrieval-Augmented Generation (RAG) system built with **FastAPI**, **LangGraph**, **Qdrant**, **NeMo Guardrails**, **Qwen3 Embeddings**, **FlashRank**, and **Portkey AI Gateway**. Incoming requests pass through a NeMo Guardrails security and intent gate before entering a stateful LangGraph agent graph with conversational/technical routing, Qdrant vector retrieval, FlashRank cross-encoder reranking, and persistent SQLite multi-turn memory.
 
 ---
 
 ## Architecture Overview
 
-```
-User / Streamlit UI
+```text
+User / Streamlit UI (Frontend/app.py)
         │
         ▼ (POST /query)
 FastAPI Backend (src.agentic_rag.main)
         │
         ▼
-[Gate 1] NeMo Guardrails (rails.py + Colang rules)
-        ├── If Rail Fired (Off-topic / Jailbreak / Greeting) ──► Immediate Response (Graph Skipped)
+[Gate 1] NeMo Guardrails (rails.py + colang_rules.py)
+        ├── Rail Fired (Greeting / Farewell / Capabilities / Off-topic / Jailbreak)
+        │       └──► Immediate Response (LangGraph Skipped)
         │
         ▼ (Allowed Query)
 [Gate 2] LangGraph Multi-Agent Workflow (StateGraph + SqliteSaver Checkpointer)
         │
         ▼
-   Planner Node (Intent routing: CONVERSATIONAL vs. TECHNICAL query reformulation)
+   Planner Node (planner.py: CONVERSATIONAL vs. standalone search query)
         │
-   ┌────┴──────────────────────────────────────┐
-   ▼                                           ▼
-[CONVERSATIONAL]                         [TECHNICAL]
-   │                                           ▼
-   │                                    Retriever Node
-   │                                    ├── Embed query (Gemini / SentenceTransformers)
-   │                                    ├── Vector Search in Qdrant (Top-K)
-   │                                    └── Semantic Rerank via FlashRank (Cross-Encoder)
-   │                                           │
-   └───────────────────┬───────────────────────┘
-                       ▼
-                 Responder Node
-                 (Synthesizes answer via Portkey Gateway LLM with conversation history)
-                       │
-                       ▼
-                 Final Answer (Saved to checkpoints.db)
+   ┌────┴────────────────────────────────────────┐
+   ▼                                             ▼
+[CONVERSATIONAL]                           [TECHNICAL]
+   │                                             ▼
+   │                                      Retriever Node (retriever.py)
+   │                                      ├── Embed query (Qwen/Qwen3-Embedding-0.6B, 1024-dim)
+   │                                      ├── Vector Search in Qdrant (Top 7)
+   │                                      └── Cross-Encoder Rerank via FlashRank (Top 5)
+   │                                             │
+   └─────────────────────┬───────────────────────┘
+                         ▼
+                   Responder Node (responder.py)
+                   (Synthesizes answer via Portkey Gateway LLM + conversation history)
+                         │
+                         ▼
+                   Final Answer (Persisted to Backend/checkpoints.db)
 ```
 
-### Key Request Flow Steps (`/query`):
-1. **NeMo Guardrails Gate (`src/agentic_rag/guardrails`)**: Screen every incoming query with Colang-defined rules and a fast LLM. If an off-topic request, prompt injection, or canned interaction triggers a rail, an instant response is returned and the LangGraph graph is bypassed.
-2. **Planner Node (`src/agentic_rag/agents/nodes/planner.py`)**: Evaluates the sanitized prompt against prior context. Pure conversational turns (e.g. greetings, follow-ups on previous replies) are routed directly to the responder without wasteful retrieval. Technical queries are refined and reformulated into clean search queries.
-3. **Retriever Node (`src/agentic_rag/agents/nodes/retriever.py`)**: Embeds technical queries, queries the Qdrant vector database for candidate passages, and applies FlashRank local cross-encoder (`ms-marco-MiniLM-L-6-v2`) reranking to isolate the top most relevant documents.
-4. **Responder Node (`src/agentic_rag/agents/nodes/responder.py`)**: Synthesizes a factual, context-grounded response using conversation history and retrieved context via Portkey's fallback-enabled gateway.
-5. **Stateful SQLite Memory (`checkpoints.db`)**: Every thread execution state is saved via LangGraph's `SqliteSaver`, providing persistent multi-turn memory keyed by `thread_id`.
+### Request Flow (`/query`)
+1. **NeMo Guardrails Gate (`src/agentic_rag/guardrails/`)**: Screens incoming queries using Colang flows (`COLANG_CONTENT` + `YAML_CONTENT`) backed by a Portkey-routed Groq model (`@groq_agenticrag/qwen/qwen3.8-27b`). Greetings, farewells, capability inquiries, off-topic requests, and prompt-injection/jailbreak attempts are handled immediately without running the agent graph.
+2. **Planner Node (`src/agentic_rag/agents/nodes/planner.py`)**: Inspects conversation history and the latest user message. Returns `CONVERSATIONAL` for conversational/memory turns, or rewrites technical/company questions into standalone search queries.
+3. **Retriever Node (`src/agentic_rag/agents/nodes/retriever.py`)**: Embeds the search query with `Qwen/Qwen3-Embedding-0.6B` (`prompt_name="query"`), fetches the top 7 candidates from Qdrant, and reranks them locally with FlashRank (`ms-marco-MiniLM-L-6-v2`) to keep the top 5 passages.
+4. **Responder Node (`src/agentic_rag/agents/nodes/responder.py`)**: Synthesizes the final answer from retrieved technical context and/or conversation history through Portkey AI Gateway (`@groq_agenticrag/openai/gpt-oss-20b` with OpenRouter fallback).
+5. **Persistent Thread Memory (`checkpoints.db`)**: LangGraph's `SqliteSaver` persists state per `thread_id`.
 
 ---
 
@@ -53,58 +54,63 @@ FastAPI Backend (src.agentic_rag.main)
 
 | Layer | Technology | Details |
 |---|---|---|
-| **API Framework** | FastAPI + Uvicorn | High-performance asynchronous REST API |
-| **Agent Orchestration** | LangGraph (`StateGraph`) | Stateful agent workflows with conditional branching |
-| **Session Memory** | `SqliteSaver` (`langgraph-checkpoint-sqlite`) | Persistent multi-turn conversation memory in `checkpoints.db` |
-| **Safety & Guardrails** | NeMo Guardrails + Colang | Topical rails, prompt injection prevention, canned dialog |
-| **Vector Database** | Qdrant Cloud / Local | High-speed dense vector similarity search |
-| **Embeddings** | Google Gemini (`gemini-embedding-001`) | 3072-dim embeddings with automatic fallback to `all-mpnet-base-v2` |
-| **Semantic Reranker** | FlashRank | Fast local ONNX cross-encoder (`ms-marco-MiniLM-L-6-v2`) |
-| **LLM Gateway** | Portkey AI | Centralized routing, retries, caching, and fallback across providers |
-| **LLM Providers** | Groq & OpenRouter | Fast inference with automatic failover strategy |
-| **Frontend UI** | Streamlit | Responsive chat interface with session management and trace display |
-| **Observability** | Pydantic Logfire | End-to-end tracing across API, guardrails, retrieval, and LLM calls |
-| **Document Parsers** | pypdf, pdfplumber, BeautifulSoup4, python-docx, python-pptx, unstructured | Comprehensive multi-format ingestion pipeline |
+| **API Framework** | FastAPI + Uvicorn | REST API (`/`, `/query`, `/graph`) with CORS support |
+| **Agent Orchestration** | LangGraph (`StateGraph`) | Stateful conditional graph (`planner` → `retriever` / `responder`) |
+| **Session Memory** | `SqliteSaver` (`langgraph-checkpoint-sqlite`) | Multi-turn conversation state stored in `Backend/checkpoints.db` |
+| **Safety & Guardrails** | NeMo Guardrails + Colang | Greeting, farewell, capabilities, off-topic, and jailbreak rails |
+| **Vector Database** | Qdrant | Cosine similarity vector search (`qdrant-client`) |
+| **Embeddings** | `Qwen/Qwen3-Embedding-0.6B` | Local `sentence-transformers` model (1024-dim, normalized) |
+| **Semantic Reranker** | FlashRank | Local ONNX cross-encoder (`ms-marco-MiniLM-L-6-v2`) |
+| **LLM Gateway** | Portkey AI | Provider routing, retries, caching, and Groq → OpenRouter fallback |
+| **LLM Providers** | Groq & OpenRouter | `@groq_agenticrag/openai/gpt-oss-20b`, `@groq_agenticrag/qwen/qwen3.8-27b`, `@openrouter_agenticrag/openai/gpt-oss-20b:free` |
+| **Frontend UI** | Streamlit | Chat UI with session reset, reasoning steps, and source chunk viewer |
+| **Observability** | Pydantic Logfire | End-to-end spans across UI, API, guardrails, ingestion, retrieval, and LLM calls |
+| **Document Parsing & Chunking** | `pdfplumber`, `BeautifulSoup4`, `python-pptx`, `unstructured`, `langchain-text-splitters` | Multi-format extraction (`.pdf`, `.html`, `.pptx`, `.docx`, `.md`, `.txt`) + `RecursiveCharacterTextSplitter` |
 
 ---
 
 ## Project Structure
 
-```
-Agentic-RAG/
+```text
+RAG/
 ├── Backend/
 │   ├── src/
 │   │   └── agentic_rag/
-│   │       ├── main.py                     # FastAPI server endpoints: /query, /graph, /
-│   │       ├── config.py                   # Pydantic settings & environment configuration
+│   │       ├── main.py                         # FastAPI server endpoints: /, /query, /graph
+│   │       ├── config.py                       # Environment configuration (Settings)
 │   │       ├── agents/
-│   │       │   ├── graph.py                # LangGraph StateGraph & SqliteSaver setup
-│   │       │   ├── state.py                # AgentState TypedDict definition
+│   │       │   ├── graph.py                    # LangGraph StateGraph & SqliteSaver checkpointer
+│   │       │   ├── state.py                    # AgentState TypedDict
 │   │       │   └── nodes/
-│   │       │       ├── planner.py          # Intent routing (conversational vs. technical)
-│   │       │       ├── retriever.py        # Qdrant search + FlashRank reranking
-│   │       │       └── responder.py        # Multi-turn answer synthesis with context
+│   │       │       ├── planner.py              # Intent routing & standalone query rewriting
+│   │       │       ├── retriever.py            # Qdrant search + FlashRank reranking
+│   │       │       └── responder.py            # Grounded answer synthesis via Portkey LLM
 │   │       ├── guardrails/
-│   │       │   ├── rails.py                # NeMo Guardrails initialization & guard() hook
-│   │       │   └── colang_rules.py         # Colang flows, YAML config & rail indicators
+│   │       │   ├── rails.py                    # NeMo Guardrails initialization & guard() gate
+│   │       │   └── colang_rules.py             # Orbit Tech Colang flows, YAML config & indicators
 │   │       ├── gateways/
-│   │       │   └── client.py               # Portkey AI Gateway LLM client & cache/retry logic
+│   │       │   └── client.py                   # Portkey AI Gateway LLM factory & cache helper
 │   │       ├── services/retrieval/
-│   │       │   ├── embeddings.py           # Gemini embeddings w/ sentence-transformers fallback
-│   │       │   ├── qdrant_service.py       # Qdrant vector database query client
-│   │       │   └── ranking_service.py      # FlashRank cross-encoder reranker
+│   │       │   ├── embeddings.py               # Qwen/Qwen3-Embedding-0.6B singleton (1024-dim)
+│   │       │   ├── qdrant_service.py           # Qdrant query_points search client
+│   │       │   └── ranking_service.py          # FlashRank cross-encoder reranker
 │   │       └── ingestion/
-│   │           ├── processor.py            # CLI: parse → chunk → embed → upsert into Qdrant
-│   │           ├── chunking/splitter.py    # Paragraph & recursive text splitter
-│   │           └── loaders/                # PDF, HTML, Office (DOCX, PPTX), and text loaders
-│   ├── knowledge_base/                     # Directory for source documents to ingest
-│   ├── checkpoints.db                      # SQLite checkpointer for conversation memory
-│   ├── pyproject.toml                      # Project metadata and dependencies
-│   ├── requirements.txt                    # Python dependencies
-│   └── .env                                # Backend environment secrets & config
+│   │           ├── processor.py                # CLI/upload ingestion: parse → chunk → embed → Qdrant
+│   │           ├── chunking/splitter.py        # RecursiveCharacterTextSplitter wrapper
+│   │           └── loaders/
+│   │               ├── html_loader.py          # BeautifulSoup HTML → Markdown headings & tables
+│   │               ├── office_loader.py        # python-pptx (.pptx) & unstructured (.docx)
+│   │               ├── pdf_loader.py           # pdfplumber PDF → Markdown tables & text
+│   │               └── text_loader.py          # UTF-8 .txt / .md reader
+│   ├── knowledge_base/                         # Enterprise KB (01_company .. 09_case_studies)
+│   ├── pyproject.toml                          # uv / Python >=3.12 project & dependency config
+│   ├── uv.lock                                 # Locked dependency graph
+│   ├── requirements.txt                        # Pip dependency list
+│   └── docker-compose.yml                      # Container compose definition
 ├── Frontend/
-│   └── app.py                              # Streamlit chat interface
-└── README.md                               # Project documentation
+│   └── app.py                                  # Streamlit chat interface
+├── Research/                                   # Experimentation notebook & sample docs
+└── README.md                                   # Project documentation
 ```
 
 ---
@@ -112,112 +118,110 @@ Agentic-RAG/
 ## Getting Started
 
 ### 1. Prerequisites
-- Python **3.11** or **3.12**
-- [uv](https://github.com/astral-sh/uv) (recommended) or standard `pip`
-- A Qdrant cluster (cloud or local docker)
-- API Keys for Google Gemini, Groq, OpenRouter, and Portkey (optional: Logfire)
+- **Python 3.12+** (`requires-python = ">=3.12"` in `Backend/pyproject.toml`)
+- **[uv](https://github.com/astral-sh/uv)** (recommended) or `pip`
+- A **Qdrant** cluster (Cloud or local)
+- API keys for **Portkey AI**, **Groq**, **OpenRouter** (optional: **Logfire**, **Hugging Face** token)
 
 ---
 
 ### 2. Installation
 
-Clone the repository and set up a virtual environment:
+```bash
+cd Backend
+
+# Sync dependencies using uv (recommended, uses pyproject.toml + uv.lock)
+uv sync
+```
+
+Or with `uv venv` / `pip`:
 
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/Agentic-RAG.git
-cd Agentic-RAG/Backend
-
-# Create and activate virtual environment using uv (recommended)
+cd Backend
 uv venv
-# Windows:
-.venv\Scripts\activate
-# Linux / macOS:
-source .venv/bin/activate
-
-# Install dependencies
+# Windows: .venv\Scripts\activate
+# Linux / macOS: source .venv/bin/activate
 uv pip install -r requirements.txt
 ```
 
-> **Windows Note**: To avoid known C++ native DLL issues on Windows with Python 3.12, `onnxruntime==1.20.1` and `langgraph-checkpoint-sqlite` are pinned in `requirements.txt`.
+> **Note:** `Qwen/Qwen3-Embedding-0.6B` (~1.2 GB) and FlashRank's `ms-marco-MiniLM-L-6-v2` download automatically on first use.
 
 ---
 
 ### 3. Environment Variables Configuration
 
-Create a `.env` file inside `Backend/` (and optionally in root):
+Create `Backend/.env` for the backend (and optionally a root `.env` if running `Frontend/app.py` with custom `BACKEND_URL` or `LOGFIRE_TOKEN`, since `Frontend/app.py` reads `../.env`):
 
 ```env
-# Google Gemini (Embeddings & fallback LLM)
-GEMINI_API_KEY=your_gemini_api_key
-
-# OpenRouter (LLM synthesis fallback)
-OPENROUTER_API_KEY=your_openrouter_api_key
-OPENROUTER_MODEL=openai/gpt-oss-20b:free
-OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
-
-# Groq (NeMo Guardrails & fast inference)
-GROQ_API_KEY=your_groq_api_key
-
 # Qdrant Vector Database
 QDRANT_API_KEY=your_qdrant_api_key
 QDRANT_CLUSTER_ENDPOINT=https://your-cluster-id.qdrant.io
 QDRANT_COLLECTION=rag-chatbot
 
-# Portkey AI Gateway
+# Portkey AI Gateway & LLM Providers
 PORTKEY_API_KEY=your_portkey_api_key
 PORTKEY_CONFIG_ID=pc-your-config-id
+GROQ_API_KEY=your_groq_api_key
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=openai/gpt-oss-20b:free
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 
-# Logfire Observability (Optional)
+# Optional: Gemini / Chunking / Hugging Face / Observability / CORS
+GEMINI_API_KEY=your_gemini_api_key
+CHUNK_SIZE=800
+CHUNK_OVERLAP=350
+HF_TOKEN=your_hf_token
+# HF_HUB_OFFLINE=1   # Enable only after Qwen3-Embedding-0.6B is cached locally
 LOGFIRE_TOKEN=your_logfire_token
-
-# Frontend / CORS
 FRONTEND_URL=http://localhost:8501,http://127.0.0.1:8501
+
+# Frontend (root .env if overriding default http://localhost:8000)
+BACKEND_URL=http://localhost:8000
 ```
 
 ---
 
 ### 4. Document Ingestion Pipeline
 
-To populate your Qdrant vector database with your documents (PDF, DOCX, PPTX, HTML, TXT, MD):
+The ingestion pipeline supports `.pdf`, `.html`/`.htm`, `.pptx`, `.docx`, `.md`, and `.txt`, saves chunk JSON snapshots to `Backend/processed_data/`, embeds chunks using `Qwen/Qwen3-Embedding-0.6B` (1024-dim), and upserts deterministic UUIDv5 points into Qdrant.
 
-1. Place your source files into `Backend/knowledge_base/` (or any custom directory).
-2. Run the ingestion processor from the `Backend` directory:
+Run from the `Backend/` directory:
 
 ```bash
 cd Backend
-python -m src.agentic_rag.ingestion.processor knowledge_base
+uv run python -m src.agentic_rag.ingestion.processor knowledge_base
 ```
 
-To wipe the existing collection and re-index from scratch:
+To wipe and recreate the Qdrant collection before indexing (required on first run or after changing embedding dimensions):
+
 ```bash
-python -m src.agentic_rag.ingestion.processor knowledge_base --wipe
+cd Backend
+uv run python -m src.agentic_rag.ingestion.processor knowledge_base --wipe
 ```
 
 ---
 
 ### 5. Running the Application
 
-#### Start the FastAPI Backend:
-From the `Backend/` directory with the virtual environment activated:
-
+#### Start the FastAPI Backend
 ```bash
 cd Backend
-uvicorn src.agentic_rag.main:app --reload --port 8000
+uv run uvicorn src.agentic_rag.main:app --reload --port 8000
 ```
-- API will be accessible at: `http://127.0.0.1:8000`
-- Interactive Swagger docs: `http://127.0.0.1:8000/docs`
+- API base URL: `http://127.0.0.1:8000`
+- Swagger docs: `http://127.0.0.1:8000/docs`
 
-#### Start the Streamlit Frontend:
-In a separate terminal:
-
+#### Start the Streamlit Frontend
+In a separate terminal (from `Backend/`'s venv or an environment with `streamlit`, `requests`, `logfire`, `python-dotenv` installed):
 ```bash
 cd Frontend
-streamlit run app.py
+..\Backend\.venv\Scripts\streamlit run app.py
+# Linux / macOS: ../Backend/.venv/bin/streamlit run app.py
 ```
-- Web UI will be accessible at: `http://localhost:8501`
+- Web UI: `http://localhost:8501`
 
 ---
+
 
 ## API Reference
 
@@ -230,40 +234,25 @@ streamlit run app.py
   - **Request Body**:
     ```json
     {
-      "q": "What is the transformer architecture and how does self-attention work?",
+      "q": "What Partner Plans does Orbit Tech offer?",
       "thread_id": "session-xyz-123"
     }
     ```
   - **Response Body**:
     ```json
     {
-      "question": "What is the transformer architecture...",
-      "answer": "Self-attention allows the model to weigh the importance of different tokens...",
+      "question": "What Partner Plans does Orbit Tech offer?",
+      "answer": "Orbit Tech offers four Partner Plans: Essentials, Growth, Professional, and Enterprise...",
       "thought_process": [
-        "Planner: Classified as technical query.",
-        "Retriever: Found 7 candidates, reranked top 5 with FlashRank.",
-        "Responder: Synthesized grounded response."
+        "Intent: Technical",
+        "Search Term: Orbit Tech Partner Plans",
+        "Context Retrieved"
       ],
       "status": "Response generated.",
-      "sources": [...]
+      "sources": ["CONTENT: ..."]
     }
     ```
 
 ### Workflow Graph Diagram
 - **`GET /graph`**
-  - Returns a real-time Mermaid PNG image illustrating the current LangGraph execution workflow.
-
----
-
-## Key Design Principles
-
-1. **Security-First Guardrailing**:
-   - Rather than sending every prompt directly to heavy retrieval and generation pipelines, NeMo Guardrails intercepts inputs at Gate 1 to stop prompt injections, jailbreaks, and out-of-scope queries cheaply and deterministically.
-2. **Dynamic Intent Routing**:
-   - The Planner node determines if a message requires knowledge base retrieval or is conversational. This reduces unnecessary vector database queries and latency for conversational turns.
-3. **Two-Stage Precision Retrieval**:
-   - Broad vector similarity search gathers relevant candidate passages, which are subsequently reranked using a local cross-encoder model (`FlashRank`). This delivers higher answer precision without extra external API latency.
-4. **Resilient AI Gateway Integration**:
-   - Outgoing LLM calls route through **Portkey**, providing centralized retry policies, automatic fallback across multiple providers (Groq -> OpenRouter), and request caching.
-5. **Thread-Safe Conversation Checkpointing**:
-   - Session continuity is managed by LangGraph's `SqliteSaver`, allowing multiple independent users to converse with persistent state across turns.
+  - Returns a Mermaid PNG diagram of the compiled LangGraph `rag_agent` workflow.
